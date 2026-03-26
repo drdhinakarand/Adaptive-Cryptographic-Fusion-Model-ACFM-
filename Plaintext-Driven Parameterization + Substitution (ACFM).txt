@@ -1,0 +1,125 @@
+import numpy as np
+
+# ==========================================
+# PLAINTEXT PARAMETERIZATION
+# ==========================================
+
+def plaintext_parameterization(C2):
+
+    H, W = C2.shape
+    N = H * W
+
+    # μ — Mean
+    mu = np.sum(C2) / N
+
+    # σ² — Variance
+    sigma2 = np.sum((C2 - mu) ** 2) / N
+
+    # Energy (mod 2^32)
+    E = np.sum(C2.astype(np.uint64) ** 2) % (2**32)
+
+    # Entropy
+    hist, _ = np.histogram(C2.flatten(), bins=256, range=(0,255))
+    p = hist / np.sum(hist)
+
+    entropy = -np.sum(
+        p[p > 0] * np.log2(p[p > 0])
+    )
+
+    # ================================
+    # f1(x) fractional
+    # ================================
+    def f1(x):
+        return x - np.floor(x)
+
+    # ================================
+    # f2(x) scaling
+    # ================================
+    def f2(x):
+        return int(np.floor(1e6 * x) % (2**32))
+
+    # fractional parameters
+    r1 = f1(mu + sigma2)
+    r2 = f1(E * entropy)
+
+    # integer parameters
+    q1 = f2(mu * entropy)
+    q2 = f2(sigma2 + E)
+
+    # entropy weights
+    w1 = f1(r1 + 0.5)
+    w2 = f1(r2 + 0.25)
+
+    return r1, r2, q1, q2, w1, w2
+
+
+# ==========================================
+# ADAPTIVE SUBSTITUTION
+# ==========================================
+
+def adaptive_substitution(C2, S1, S2, params):
+
+    r1, r2, q1, q2, w1, w2 = params
+
+    H, W = C2.shape
+    n = H * W
+
+    P = C2.flatten().astype(np.uint8)
+
+    S1 = S1.flatten()
+    S2 = S2.flatten()
+
+    P_out = np.zeros_like(P)
+
+    for k in range(n):
+
+        # composite driver
+        Dk = (
+            w1 * S1[k]
+            + w2 * S2[k]
+            + (q1 % 256)
+            + (q2 % 256)
+        ) % 256
+
+        Dk = int(Dk)
+
+        # substitution mode
+        Mk = int(np.floor((r1 + r2 + (Dk / 256)) * 3)) % 3
+
+        pk = P[k]
+
+        # multi-path substitution
+        if Mk == 0:
+            pk_new = pk ^ Dk
+
+        elif Mk == 1:
+            pk_new = (pk + Dk) % 256
+
+        else:
+            pk_new = (pk * (1 + (Dk % 5))) % 256
+
+        # recursive diffusion Eq (19)
+        if k == 0:
+            P_out[k] = pk_new
+        else:
+            P_out[k] = (pk_new + P_out[k-1]) % 256
+
+    # reshape Eq (20)
+    C3 = P_out.reshape(H, W)
+
+    return C3
+
+
+# ==========================================
+# FULL MODULE FUNCTION
+# ==========================================
+
+def ACFM_plaintext_substitution(C2, S1, S2):
+
+    # Step 1 — parameterization
+    params = plaintext_parameterization(C2)
+
+    # Step 2 — substitution
+    C3 = adaptive_substitution(C2, S1, S2, params)
+
+    return C3, params

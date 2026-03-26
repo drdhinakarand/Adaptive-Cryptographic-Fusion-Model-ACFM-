@@ -1,0 +1,89 @@
+import numpy as np
+
+# ==========================================================
+# ACFM — INDEX DRIVEN SCRAMBLING
+# ==========================================================
+
+def index_driven_scrambling(C4, S1, S2, params, T=2):
+
+    r1, r2, q1, q2, w1, w2 = params
+
+    H, W = C4.shape
+    n = H * W
+
+
+    P = C4.flatten().astype(np.uint8)
+
+    S1 = S1.flatten()
+    S2 = S2.flatten()
+
+    # ---------------------------------------
+    # Generate permutation indices
+    # ---------------------------------------
+    R = np.zeros(n, dtype=np.int64)
+    C = np.zeros(n, dtype=np.int64)
+
+    for k in range(n):
+
+        R[k] = (
+            int((S1[k] + w1 * (q1 % 256)) * 1e6) % n
+        )
+
+        C[k] = (
+            int((S2[k] + w2 * (q2 % 256)) * 1e6) % n
+        )
+
+    # ======================================
+    # Layer 1 — Row permutation
+    # ======================================
+    M = P.reshape(H, W)
+
+    row_perm = R[:W] % W
+
+    for i in range(H):
+        M[i, :] = M[i, row_perm]
+
+    # ======================================
+    # Layer 2 — Column permutation
+    # ======================================
+    col_perm = C[:H] % H
+
+    for j in range(W):
+        M[:, j] = M[col_perm, j]
+
+    # ======================================
+    # Layer 3 — Diagonal permutation
+    # ======================================
+    P0 = M.flatten()
+
+    d = np.zeros(n, dtype=np.int64)
+
+    for k in range(n):
+        d[k] = (
+            R[k]
+            ^ C[k]
+            ^ int(w1 * 255)
+        ) % n
+
+    # ======================================
+    # Feedback-driven permutation
+    # ======================================
+    P_new = P0.copy()
+
+    for t in range(T):
+
+        temp = np.zeros_like(P_new)
+
+        for k in range(n):
+
+            temp[k] = (
+                P0[d[k]]
+                ^ int((w2 * P0[k]) % 256)
+            )
+
+        P_new = temp.copy()
+
+    # reshape output
+    C5 = P_new.reshape(H, W)
+
+    return C5

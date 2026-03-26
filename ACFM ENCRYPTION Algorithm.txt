@@ -1,0 +1,17 @@
+ALGORITHM 1: ACFM ENCRYPTION PROCEDURE
+Input: P (H × W × D), K, R ≥ 1
+Output: C, H
+Generate pseudo-random sequences S_1,S_2  ← Hybrid Entropy Generator (K, runtime seeds).
+Fuse multi-channel image P → C_2 using adaptive linear combination of channels
+Extract plaintext features Φ = Feature Extraction (C_2)
+Derive dynamic parameters {r_1,r_2,q_1,q_2,ω_1,ω_2} ← Parameter Derivation(Φ)
+Compute integrity hash H ← SHA256(C_2)
+For round = 1 to R do
+   	C_3 ← Adaptive Substitution (C_2,S_1,S_2,r_1,r_2,q_1,q_2,ω_1,ω_2)
+   	C_4 ← Dynamic Propagation Diffusion (C_3,ω_1,ω_2,r_1,r_2)
+	C_5 ← Hierarchical Index Scrambling (C_4,S_1,S_2,r_1,r_2,ω_1,ω_2)
+	If round < R then
+		Update dynamic parameters using previous C_5  → r_1,r_2,q_1,q_2,ω_1,ω_2
+	End If
+End for
+Output ciphertext C ← C_5, integrity hash H

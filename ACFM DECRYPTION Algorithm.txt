@@ -1,0 +1,15 @@
+ALGORITHM 2: ACFM DECRYPTION PROCEDURE
+Input: C, H, K, R ≥ 1
+Output: Reconstructed image P
+Regenerate pseudo-random sequences S_1,S_2 ← Hybrid Entropy Generator (K, runtime seeds)
+For round = R down to 1 do
+   	C_4 ← Reverse Hierarchical Index Scrambling (C,S_1,S_2,r_1,r_2,ω_1,ω_2)
+   	C_3 ← Reverse Dynamic Propagation Diffusion (C_4,ω_1,ω_2,r_1,r_2)
+	C_2 ← Reverse Adaptive Substitution (C_3,S_1,S_2,r_1,r_2,q_1,q_2,ω_1,ω_2)
+	If round > 1 then
+		Update dynamic parameters using previous C_2  → r_1,r_2,q_1,q_2,ω_1,ω_2
+	End If
+End for
+Verify integrity: if SHA256(C_2) ≠ H then raise Integrity Error
+Reconstruct original multi-channel image P ← Inverse Fusion (C_2)
+Output P

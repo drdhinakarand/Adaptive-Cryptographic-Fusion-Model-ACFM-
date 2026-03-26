@@ -1,0 +1,149 @@
+import numpy as np
+import hashlib
+import time
+import os
+import uuid
+
+# ===============================
+# Utility: Hash → (0,1)
+# ===============================
+def hash_to_unit(value):
+    h = hashlib.sha256(str(value).encode()).hexdigest()
+    return int(h[:16], 16) / float(2**64)
+
+
+# ===============================
+# Step 1: Key Construction
+# ===============================
+def generate_key_components():
+
+    # κ1, κ2 → patient/session identifiers
+    k1 = hash_to_unit(uuid.uuid4())
+    k2 = hash_to_unit(str(time.time()))
+
+    # κ3, κ4 → runtime randomness
+    k3 = np.random.rand()
+    k4 = np.random.rand()
+
+    # κ5–κ8 → nonlinear parameters
+    k5 = np.random.rand()
+    k6 = np.random.rand()
+    k7 = np.random.rand()
+    k8 = np.random.rand()
+
+    return [k1, k2, k3, k4, k5, k6, k7, k8]
+
+
+# ===============================
+# Step 2: Initial Entropy E0
+# ===============================
+def compute_E0(k):
+
+    k1, k2, k3, k4, _, _, _, _ = k
+
+    xor_val = int(k1 * 1e6) ^ int(k2 * 1e6)
+    h_val = hash_to_unit(xor_val)
+
+    E0 = (h_val + k3 * k4) % 1.0
+
+    return E0
+
+
+# ===============================
+# Step 3: Sequence S1
+# Logistic + Sinusoidal Hybrid
+# ===============================
+def generate_S1(E0, k, L):
+
+    k5, k6 = k[4], k[5]
+
+    alpha = (k5 % 1) + 0.5
+    beta  = (k6 % 1) + 0.5
+
+    x = np.zeros(L)
+    x[0] = E0
+
+    for i in range(L - 1):
+        x[i+1] = (alpha * x[i] * (1 - x[i]) +
+                  beta * np.sin(np.pi * x[i])) % 1.0
+
+    return x
+
+
+# ===============================
+# Step 4: Sequence S2
+# Piecewise Hyperbolic
+# ===============================
+def generate_S2(E0, k, L):
+
+    k7, k8 = k[6], k[7]
+
+    gamma = (k7 % 1) + 0.5
+    delta = (k8 % 1) + 0.5
+
+    y = np.zeros(L)
+    y[0] = (E0 + k7) % 1.0
+
+    for i in range(L - 1):
+
+        if 0 < y[i] < 0.5:
+            y[i+1] = (gamma / (y[i] + 1e-12)) % 1.0
+        else:
+            y[i+1] = (delta * (1 - y[i]**2)) % 1.0
+
+    return y
+
+
+# ===============================
+# Step 5: Reshape to Control Matrices
+# ===============================
+def reshape_sequences(S1, S2, shape):
+
+    H, W = shape
+
+    M1 = (S1[:H*W] * 255).astype(np.uint8).reshape(H, W)
+    M2 = (S2[:H*W] * 255).astype(np.uint8).reshape(H, W)
+
+    return M1, M2
+
+
+# ===============================
+# MAIN FUNCTION
+# ===============================
+def generate_control_sequences(image_shape, reduction_factor=1):
+
+    H, W = image_shape[:2]
+    D = 1 if len(image_shape) == 2 else image_shape[2]
+
+    # Step 1: Key
+    K = generate_key_components()
+
+    # Step 2: E0
+    E0 = compute_E0(K)
+
+    # Step 3: Length L
+    L = int(np.ceil((H * W * D) / reduction_factor))
+
+    # Step 4: Generate sequences
+    S1 = generate_S1(E0, K, L)
+    S2 = generate_S2(E0, K, L)
+
+    # Step 5: Reshape
+    M1, M2 = reshape_sequences(S1, S2, (H, W))
+
+    return M1, M2, K
+
+
+# ===============================
+# TEST EXECUTION
+# ===============================
+if __name__ == "__main__":
+
+    # Example image size
+    H, W, D = 256, 256, 3
+
+    M1, M2, K = generate_control_sequences((H, W, D))
+
+    print("Control Matrix M1 shape:", M1.shape)
+    print("Control Matrix M2 shape:", M2.shape)
+    print("Key Components:", K)

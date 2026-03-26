@@ -1,0 +1,226 @@
+import numpy as np
+import cv2
+import hashlib
+import tkinter as tk
+from tkinter import filedialog
+import matplotlib.pyplot as plt
+import os
+
+# ===============================
+# Hybrid Entropy Generator
+# ===============================
+def hybrid_entropy_generator(key, shape):
+    np.random.seed(key % (2**32))
+
+    x = np.random.rand(np.prod(shape))
+    y = np.random.rand(np.prod(shape))
+
+    for i in range(5):
+        x = np.sin(np.pi * x) * (1 - x)
+        y = np.cos(np.pi * y) * (1 - y)
+
+    S1 = (x * 255).astype(np.uint8).reshape(shape)
+    S2 = (y * 255).astype(np.uint8).reshape(shape)
+
+    return S1, S2
+
+
+# ===============================
+# Feature Extraction
+# ===============================
+def extract_features(C):
+    mu = np.mean(C)
+    sigma = np.var(C)
+    energy = np.sum(C**2) / C.size
+
+    hist = np.histogram(C, bins=256)[0]
+    p = hist / np.sum(hist)
+    entropy = -np.sum(p * np.log2(p + 1e-12))
+
+    return mu, sigma, energy, entropy
+
+
+# ===============================
+# Parameter derivation
+# ===============================
+def derive_parameters(features):
+    mu, sigma, energy, entropy = features
+
+    r1 = (mu % 1)
+    r2 = (sigma % 1)
+
+    q1 = int((energy * 1e6) % (2**32))
+    q2 = int((entropy * 1e6) % (2**32))
+
+    w1 = (r1 + r2) % 1
+    w2 = (r2 + 0.5) % 1
+
+    return r1, r2, q1, q2, w1, w2
+
+
+# ===============================
+# Reverse Scrambling
+# ===============================
+def reverse_scrambling(C, S1, S2):
+
+    flat = C.flatten()
+    n = len(flat)
+
+    idx = np.argsort((S1.flatten() + S2.flatten()) % 256)
+
+    reverse = np.zeros_like(flat)
+
+    reverse[idx] = flat
+
+    return reverse.reshape(C.shape)
+
+
+# ===============================
+# Reverse Diffusion
+# ===============================
+def reverse_diffusion(C, params):
+
+    r1, r2, q1, q2, w1, w2 = params
+
+    C = C.astype(np.uint8)
+
+    for i in reversed(range(1, C.shape[0])):
+        for j in reversed(range(1, C.shape[1])):
+
+            C[i, j] = (C[i, j] -
+                       int(w1 * C[i-1, j]) -
+                       int(w2 * C[i, j-1]) -
+                       int(r1 * 255)) % 256
+
+    return C
+
+
+# ===============================
+# Reverse Substitution
+# ===============================
+def reverse_substitution(C, S1, S2, params):
+
+    r1, r2, q1, q2, w1, w2 = params
+
+    flat = C.flatten()
+
+    for i in reversed(range(len(flat))):
+
+        mode = (S1.flat[i] + S2.flat[i] + i) % 3
+
+        if mode == 0:
+            flat[i] = flat[i] ^ S1.flat[i]
+
+        elif mode == 1:
+            flat[i] = (flat[i] - S2.flat[i]) % 256
+
+        else:
+            factor = (1 + int(w1 * 10))
+            inv = pow(factor, -1, 256)
+            flat[i] = (flat[i] * inv) % 256
+
+    return flat.reshape(C.shape)
+
+
+# ===============================
+# Inverse Fusion
+# ===============================
+def inverse_fusion(C):
+    return C
+
+
+# ===============================
+# ACFM DECRYPTION
+# ===============================
+def ACFM_decrypt(cipher, hash_value, key, rounds):
+
+    C = cipher.copy()
+
+    # store parameters history
+    param_list = []
+
+    # forward regenerate parameters
+    temp = C.copy()
+
+    for r in range(rounds):
+        features = extract_features(temp)
+        params = derive_parameters(features)
+        param_list.append(params)
+
+    # reverse rounds
+    for r in reversed(range(rounds)):
+
+        params = param_list[r]
+
+        S1, S2 = hybrid_entropy_generator(key + r, C.shape)
+
+        C = reverse_scrambling(C, S1, S2)
+
+        C = reverse_diffusion(C, params)
+
+        C = reverse_substitution(C, S1, S2, params)
+
+    # integrity check
+    hash_check = hashlib.sha256(C.tobytes()).hexdigest()
+
+    if hash_check != hash_value:
+        print("WARNING: Integrity verification failed!")
+
+    # inverse fusion
+    P = inverse_fusion(C)
+
+    return P
+
+
+# ===============================
+# MAIN
+# ===============================
+def main():
+
+    root = tk.Tk()
+    root.withdraw()
+
+    cipher_path = filedialog.askopenfilename(
+        title="Select Encrypted Image",
+        filetypes=[("Image Files", "*.png *.jpg *.jpeg *.bmp *.tif")]
+    )
+
+    if cipher_path == "":
+        return
+
+    cipher = cv2.imread(cipher_path, 0)
+
+    key = 123456789
+    rounds = 30
+
+    # IMPORTANT
+    # paste hash from encryption stage
+    hash_value = input("Enter integrity hash: ")
+
+    decrypted = ACFM_decrypt(cipher, hash_value, key, rounds)
+
+    save_path = os.path.join(
+        os.path.dirname(cipher_path),
+        "ACFM_Decrypted.png"
+    )
+
+    cv2.imwrite(save_path, decrypted)
+
+    print("Decryption Complete")
+    print("Saved:", save_path)
+
+    plt.figure(figsize=(10,4))
+
+    plt.subplot(1,2,1)
+    plt.imshow(cipher, cmap='gray')
+    plt.title("Cipher")
+
+    plt.subplot(1,2,2)
+    plt.imshow(decrypted, cmap='gray')
+    plt.title("Decrypted")
+
+    plt.show()
+
+
+if __name__ == "__main__":
+    main()

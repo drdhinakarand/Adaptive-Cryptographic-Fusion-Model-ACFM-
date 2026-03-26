@@ -1,0 +1,120 @@
+import numpy as np
+
+# ================================================
+# ACFM — Dynamic Propagation-Based Diffusion
+# ================================================
+
+def dynamic_propagation_diffusion(C3, S1, S2, params):
+
+    r1, r2, q1, q2, w1, w2 = params
+
+    H, W = C3.shape
+    C4 = C3.copy().astype(np.uint8)
+
+    # --------------------------------
+    # Adaptive block size
+    # --------------------------------
+    B = 2 + (q1 % 4)
+
+    # Ensure valid block size
+    B = max(2, min(B, min(H, W)))
+
+    # total blocks
+    blocks_row = H // B
+    blocks_col = W // B
+
+    # linear index counter
+    t = 0
+
+    # =====================================
+    # FORWARD PASS
+    # =====================================
+    for br in range(blocks_row):
+        for bc in range(blocks_col):
+
+            r_start = br * B
+            c_start = bc * B
+
+            block = C4[r_start:r_start+B, c_start:c_start+B].copy()
+
+            for i in range(B):
+                for j in range(B):
+
+                    # cyclic wrap
+                    i_prev = (i - 1) % B
+                    j_prev = (j - 1) % B
+
+                    i_next = (i + 1) % B
+                    j_next = (j + 1) % B
+
+                    phi = block[i_prev, j_prev] ^ int(S1[t % len(S1)])
+                    psi = block[i_next, j_next] ^ int(S2[t % len(S2)])
+
+                    new_val = (
+                        block[i, j]
+                        + w1 * phi
+                        + w2 * psi
+                        + int(r1 * 255)
+                    ) % 256
+
+                    block[i, j] = int(new_val)
+
+                    t += 1
+
+            # write back block
+            C4[r_start:r_start+B, c_start:c_start+B] = block
+
+    # =====================================
+    # DIAGONAL BLOCK CHAINING
+    # =====================================
+    for br in range(blocks_row - 1):
+        for bc in range(blocks_col - 1):
+
+            r1b = br * B
+            c1b = bc * B
+
+            r2b = (br + 1) * B
+            c2b = (bc + 1) * B
+
+            C4[r1b, c1b + B - 1] ^= C4[r2b + B - 1, c2b]
+
+    # =====================================
+    # REVERSE PASS
+    # =====================================
+    for br in reversed(range(blocks_row)):
+        for bc in reversed(range(blocks_col)):
+
+            r_start = br * B
+            c_start = bc * B
+
+            block = C4[r_start:r_start+B, c_start:c_start+B].copy()
+
+            for i in reversed(range(B)):
+                for j in reversed(range(B)):
+
+                    i_prev = (i - 1) % B
+                    j_prev = (j - 1) % B
+
+                    i_next = (i + 1) % B
+                    j_next = (j + 1) % B
+
+                    phi = block[i_prev, j_prev] ^ int(S1[t % len(S1)])
+                    psi = block[i_next, j_next] ^ int(S2[t % len(S2)])
+
+                    new_val = (
+                        block[i, j]
+                        + w1 * phi
+                        + w2 * psi
+                        + int(r1 * 255)
+                    ) % 256
+
+                    block[i, j] = int(new_val)
+
+                    t += 1
+
+            C4[r_start:r_start+B, c_start:c_start+B] = block
+
+    # =====================================
+    # Output C(4)
+    # =====================================
+    return C4
